@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Family Migration Map</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    #map { height: 100vh; }
+
+    .panel {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 10px;
+      border: 1px solid #ccc;
+      font-size: 12px;
+      max-width: 340px;
+      max-height: 95vh;
+      overflow-y: auto;
+    }
+
+    .panel h3 {
+      margin: 4px 0;
+      font-size: 14px;
+    }
+
+    .panel label {
+      display: block;
+      margin-top: 4px;
+    }
+
+    .panel input, .panel select, .panel button, .panel textarea {
+      font-size: 12px;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 2px;
+    }
+
+    .panel textarea {
+      resize: vertical;
+    }
+
+    .section {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #ddd;
+    }
+
+    .legend {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 8px;
+      border: 1px solid #ccc;
+      font-size: 12px;
+      max-width: 260px;
+      max-height: 40vh;
+      overflow-y: auto;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .legend-color {
+      width: 14px;
+      height: 14px;
+      margin-right: 6px;
+      border: 1px solid #555;
+    }
+
+    .slider-container {
+      margin-top: 6px;
+      font-size: 12px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+    }
+
+    .small-note {
+      font-size: 10px;
+      color: #555;
+    }
+
+    .popup-image {
+      max-width: 100%;
+      height: auto;
+      margin-top: 4px;
+      border: 1px solid #ccc;
+    }
+
+    .layer-header {
+      font-weight: bold;
+      font-size: 11px;
+      padding: 2px 4px;
+      cursor: default;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="panel">
+    <h3>Add Person</h3>
+    <label>
+      Name
+      <input type="text" id="personName" placeholder="Full name">
+    </label>
+    <label>
+      Birth year
+      <input type="number" id="birthYear" placeholder="e.g. 1900">
+    </label>
+    <label>
+      Birth place
+      <input type="text" id="birthPlace" placeholder="City, State, Country">
+    </label>
+    <label>
+      Death year (optional)
+      <input type="number" id="deathYear" placeholder="e.g. 1975">
+    </label>
+    <label>
+      Death place (optional)
+      <input type="text" id="deathPlace" placeholder="City, State, Country">
+    </label>
+    <label>
+      Gender (optional)
+      <select id="gender">
+        <option value="">(not set)</option>
+        <option>Female</option>
+        <option>Male</option>
+        <option>Nonbinary</option>
+        <option>Unknown</option>
+      </select>
+    </label>
+    <label>
+      Family branch (optional)
+      <input type="text" id="branch" placeholder="e.g. Johnson line">
+    </label>
+    <label>
+      Notes (optional)
+      <textarea id="personNotes" rows="2" placeholder="Short notes"></textarea>
+    </label>
+    <label>
+      Person photo (optional)
+      <input type="file" id="personPhoto" accept="image/*">
+    </label>
+
+    <label>
+      Migration line color
+      <select id="migrationColorSelect"></select>
+    </label>
+    <label>
+      Birth marker color
+      <select id="birthColorSelect"></select>
+    </label>
+    <label>
+      Death marker color
+      <select id="deathColorSelect"></select>
+    </label>
+
+    <button id="addPersonBtn">Add person</button>
+    <div class="small-note">
+      Birth/death markers are separate from migration lines.
+    </div>
+
+    <div class="section">
+      <h3>Add Migration Event</h3>
+      <label>
+        Person
+        <select id="eventPersonSelect">
+          <option value="">(add a person first)</option>
+        </select>
+      </label>
+      <label>
+        Year
+        <input type="number" id="eventYear" placeholder="e.g. 1920">
+      </label>
+      <label>
+        Place
+        <input type="text" id="eventPlace" placeholder="City, State, Country">
+      </label>
+      <label>
+        Description (optional)
+        <input type="text" id="eventDesc" placeholder="e.g. Moved for work">
+      </label>
+      <label>
+        Event photo (optional)
+        <input type="file" id="eventPhoto" accept="image/*">
+      </label>
+      <button id="addEventBtn">Add event</button>
+    </div>
+
+    <div class="section">
+      <h3>Load Events from CSV</h3>
+      <input type="file" id="csvFile" accept=".csv">
+      <div class="small-note">
+        Expected columns: person,year,place,description (header row required).
+        CSV events do not include photos.
+      </div>
+    </div>
+
+    <div class="section slider-container">
+      <h3>Time Filter</h3>
+      <span id="yearLabel">Year: All</span><br>
+      <input type="range" id="yearSlider" min="0" max="2100" value="2100">
+      <div class="small-note">
+        Shows birth, death, and migration events with year ≤ selected value.
+      </div>
+    </div>
+  </div>
+
+  <div class="legend" id="legend">
+    <b>Legend</b>
+    <div id="legendItems"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    const map=L.map("map").setView([39.5,-98.35],4);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors"}).addTo(map);
+
+    const colorPalette=[
+      {name:"🟦 Light Blue",value:"#7fbfff"},
+      {name:"🟩 Light Green",value:"#8fd694"},
+      {name:"🟨 Light Yellow",value:"#fff3a3"},
+      {name:"🟪 Lavender",value:"#c9b6ff"},
+      {name:"🟧 Soft Orange",value:"#ffb27f"},
+      {name:"🟫 Warm Brown",value:"#c49a6c"},
+      {name:"🟦 Sky Blue",value:"#9fd5ff"},
+      {name:"🟩 Mint",value:"#a8f0c6"},
+      {name:"🟨 Pale Gold",value:"#f7e29c"},
+      {name:"🟪 Lilac",value:"#e0c3ff"},
+      {name:"🟥 Rose",value:"#ff9fbf"},
+      {name:"🟧 Peach",value:"#ffc9a3"},
+      {name:"🟫 Sand",value:"#e2c9a3"},
+      {name:"🟦 Teal",value:"#6fc7c7"},
+      {name:"🟩 Seafoam",value:"#b7f0e3"},
+      {name:"🟨 Buttercream",value:"#fff7cf"},
+      {name:"🟪 Mauve",value:"#d8a3c9"},
+      {name:"🟥 Coral",value:"#ff8f7f"},
+      {name:"⬜ Gray",value:"#cccccc"},
+      {name:"⬛ Charcoal",value:"#555555"}
+    ];
+
+    function populateColorSelect(sel){colorPalette.forEach(c=>{const o=document.createElement("option");o.value=c.value;o.textContent=c.name;sel.appendChild(o);});}
+
+    const migrationColorSelect=document.getElementById("migrationColorSelect"),
+          birthColorSelect=document.getElementById("birthColorSelect"),
+          deathColorSelect=document.getElementById("deathColorSelect");
+
+    populateColorSelect(migrationColorSelect);
+    populateColorSelect(birthColorSelect);
+    populateColorSelect(deathColorSelect);
+    migrationColorSelect.selectedIndex=0;
+    birthColorSelect.selectedIndex=0;
+    deathColorSelect.selectedIndex=18;
+
+    const people={};
+
+    const globalLayers={
+      birthDeath:L.layerGroup().addTo(map),
+      eventMarkers:L.layerGroup().addTo(map),
+      lines:L.layerGroup().addTo(map)
+    };
+
+    let currentMaxYear=2100;
+    const yearSlider=document.getElementById("yearSlider"),
+          yearLabel=document.getElementById("yearLabel");
+
+    function updateYearLabel(){yearLabel.textContent=currentMaxYear>=2100?"Year: All":"Year ≤ "+currentMaxYear;}
+    updateYearLabel();
+    yearSlider.addEventListener("input",()=>{currentMaxYear=parseInt(yearSlider.value);updateYearLabel();redrawAll();});
+
+    function buildLegend(){
+      const legendItems=document.getElementById("legendItems");
+      legendItems.innerHTML="";
+      for(const name in people){
+        const p=people[name],div=document.createElement("div");
+        div.className="legend-item";
+        const box=document.createElement("div");
+        box.className="legend-color";
+        box.style.backgroundColor=p.migrationColor||"#000";
+        const label=document.createElement("span");
+        let text=name;
+        if(p.branch)text+=" ("+p.branch+")";
+        label.textContent=text;
+        div.appendChild(box);div.appendChild(label);legendItems.appendChild(div);
+      }
+    }
+
+    const eventPersonSelect=document.getElementById("eventPersonSelect");
+    function rebuildPersonDropdown(){
+      const cur=eventPersonSelect.value;
+      eventPersonSelect.innerHTML="";
+      if(Object.keys(people).length===0){
+        const opt=document.createElement("option");
+        opt.value="";opt.textContent="(add a person first)";
+        eventPersonSelect.appendChild(opt);return;
+      }
+      const ph=document.createElement("option");
+      ph.value="";ph.textContent="(select person)";
+      eventPersonSelect.appendChild(ph);
+      for(const name in people){
+        const o=document.createElement("option");
+        o.value=name;o.textContent=name;
+        eventPersonSelect.appendChild(o);
+      }
+      if(people[cur])eventPersonSelect.value=cur;
+    }
+
+    function geocode(place){
+      const url=`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(place)}`;
+      return fetch(url).then(r=>r.json()).then(d=>{if(!d[0])return null;return{lat:parseFloat(d[0].lat),lon:parseFloat(d[0].lon)};});
+    }
+
+    function fileToBase64(file){
+      return new Promise((res,rej)=>{
+        if(!file){res(null);return;}
+        const r=new FileReader();
+        r.onload=()=>res(r.result);
+        r.onerror=e=>rej(e);
+        r.readAsDataURL(file);
+      });
+    }
+
+    // Custom grouped layer control (LC2-style)
+    const baseLayers=null;
+    const overlayLayers={};
+    const layerControl=L.control.layers(baseLayers,overlayLayers).addTo(map);
+
+    function addGlobalLayersToControl(){
+      // We fake grouping by prefixing names
+      layerControl.addOverlay(globalLayers.birthDeath,"Global: Birth/Death Markers");
+      layerControl.addOverlay(globalLayers.eventMarkers,"Global: Migration Markers");
+      layerControl.addOverlay(globalLayers.lines,"Global: Migration Lines");
+    }
+    addGlobalLayersToControl();
+
+    function registerPersonLayer(name){
+      const p=people[name];
+      if(!p.layerGroup){
+        p.layerGroup=L.layerGroup().addTo(map);
+        layerControl.addOverlay(p.layerGroup,"Person: "+name);
+      }
+    }
+
+    document.getElementById("addPersonBtn").addEventListener("click",async()=>{
+      const name=document.getElementById("personName").value.trim(),
+            birthYearStr=document.getElementById("birthYear").value.trim(),
+            birthPlace=document.getElementById("birthPlace").value.trim(),
+            deathYearStr=document.getElementById("deathYear").value.trim(),
+            deathPlace=document.getElementById("deathPlace").value.trim(),
+            gender=document.getElementById("gender").value,
+            branch=document.getElementById("branch").value.trim(),
+            notes=document.getElementById("personNotes").value.trim(),
+            migrationColor=migrationColorSelect.value,
+            birthColor=birthColorSelect.value,
+            deathColor=deathColorSelect.value,
+            personPhotoFile=document.getElementById("personPhoto").files[0];
+
+      if(!name){alert("Name is required.");return;}
+      if(!birthYearStr||!birthPlace){alert("Birth year and birth place are required.");return;}
+      const birthYear=parseInt(birthYearStr),
+            deathYear=deathYearStr?parseInt(deathYearStr):null;
+      if(people[name]){alert("A person with this name already exists.");return;}
+
+      let personPhotoBase64=null;
+      try{personPhotoBase64=await fileToBase64(personPhotoFile);}catch(e){console.error(e);alert("Error reading person photo.");}
+
+      people[name]={name,gender,branch,notes,migrationColor,birthColor,deathColor,photoBase64:personPhotoBase64,birth:null,death:null,events:[],layerGroup:null};
+      registerPersonLayer(name);
+
+      geocode(birthPlace).then(birthCoords=>{
+        if(!birthCoords){alert("Could not find birth place: "+birthPlace);return;}
+
+        const p=people[name];
+        const parts=[`<b>${name}</b>`,`Birth: ${birthYear}`,birthPlace];
+        if(branch)parts.push(`Branch: ${branch}`);
+        if(gender)parts.push(`Gender: ${gender}`);
+        if(notes)parts.push(`Notes: ${notes}`);
+        let html=parts.join("<br>");
+        if(personPhotoBase64)html+=`<br><img src="${personPhotoBase64}" class="popup-image">`;
+
+        const birthMarker=L.circleMarker([birthCoords.lat,birthCoords.lon],{
+          radius:7,color:"#000",weight:1,fillColor:birthColor,fillOpacity:0.9
+        }).bindPopup(html);
+
+        p.birth={year:birthYear,lat:birthCoords.lat,lon:birthCoords.lon,place:birthPlace,marker:birthMarker};
+        globalLayers.birthDeath.addLayer(birthMarker);
+        p.layerGroup.addLayer(birthMarker);
+
+        function finish(){
+          rebuildPersonDropdown();
+          buildLegend();
+          redrawAll();
+        }
+
+        if(deathYear&&deathPlace){
+          geocode(deathPlace).then(deathCoords=>{
+            if(!deathCoords){alert("Could not find death place: "+deathPlace);finish();return;}
+            const parts2=[`<b>${name}</b>`,`Death: ${deathYear}`,deathPlace];
+            if(branch)parts2.push(`Branch: ${branch}`);
+            if(gender)parts2.push(`Gender: ${gender}`);
+            if(notes)parts2.push(`Notes: ${notes}`);
+            let html2=parts2.join("<br>");
+            if(personPhotoBase64)html2+=`<br><img src="${personPhotoBase64}" class="popup-image">`;
+
+            const deathMarker=L.circleMarker([deathCoords.lat,deathCoords.lon],{
+              radius:7,color:"#000",weight:1,fillColor:deathColor,fillOpacity:0.9
+            }).bindPopup(html2);
+
+            p.death={year:deathYear,lat:deathCoords.lat,lon:deathCoords.lon,place:deathPlace,marker:deathMarker};
+            globalLayers.birthDeath.addLayer(deathMarker);
+            p.layerGroup.addLayer(deathMarker);
+            finish();
+          }).catch(e=>{console.error(e);alert("Error geocoding death place.");finish();});
+        }else{
+          finish();
+        }
+      }).catch(e=>{console.error(e);alert("Error geocoding birth place.");});
+    });
+
+    document.getElementById("addEventBtn").addEventListener("click",async()=>{
+      const personName=eventPersonSelect.value,
+            yearStr=document.getElementById("eventYear").value.trim(),
+            place=document.getElementById("eventPlace").value.trim(),
+            desc=document.getElementById("eventDesc").value.trim(),
+            eventPhotoFile=document.getElementById("eventPhoto").files[0];
+
+      if(!personName){alert("Select a person.");return;}
+      if(!yearStr||!place){alert("Year and place are required.");return;}
+      const year=parseInt(yearStr),person=people[personName];
+      if(!person){alert("Person not found.");return;}
+
+      let eventPhotoBase64=null;
+      try{eventPhotoBase64=await fileToBase64(eventPhotoFile);}catch(e){console.error(e);alert("Error reading event photo.");}
+
+      geocode(place).then(coords=>{
+        if(!coords){alert("Could not find place: "+place);return;}
+        let html=`<b>${personName}</b><br>Year: ${year}<br>${place}`;
+        if(desc)html+=`<br>${desc}`;
+        if(eventPhotoBase64)html+=`<br><img src="${eventPhotoBase64}" class="popup-image">`;
+        const marker=L.marker([coords.lat,coords.lon]).bindPopup(html);
+
+        person.events.push({year,lat:coords.lat,lon:coords.lon,place,desc,marker,photoBase64:eventPhotoBase64});
+        person.events.sort((a,b)=>a.year-b.year);
+
+        globalLayers.eventMarkers.addLayer(marker);
+        person.layerGroup.addLayer(marker);
+        redrawAll();
+      }).catch(e=>{console.error(e);alert("Error geocoding event place.");});
+    });
+
+    function redrawAll(){
+      globalLayers.birthDeath.clearLayers();
+      globalLayers.eventMarkers.clearLayers();
+      globalLayers.lines.clearLayers();
+
+      for(const name in people){
+        const p=people[name];
+        if(p.layerGroup)p.layerGroup.clearLayers();
+
+        if(p.birth&&(currentMaxYear>=2100||p.birth.year<=currentMaxYear)){
+          globalLayers.birthDeath.addLayer(p.birth.marker);
+          p.layerGroup.addLayer(p.birth.marker);
+        }
+        if(p.death&&(currentMaxYear>=2100||p.death.year<=currentMaxYear)){
+          globalLayers.birthDeath.addLayer(p.death.marker);
+          p.layerGroup.addLayer(p.death.marker);
+        }
+
+        const filtered=p.events.filter(e=>currentMaxYear>=2100||e.year<=currentMaxYear);
+        filtered.forEach(e=>{
+          globalLayers.eventMarkers.addLayer(e.marker);
+          p.layerGroup.addLayer(e.marker);
+        });
+
+        const pts=filtered.map(e=>[e.lat,e.lon]);
+        if(pts.length>1){
+          const line=L.polyline(pts,{color:p.migrationColor||"#000",weight:3});
+          globalLayers.lines.addLayer(line);
+          p.layerGroup.addLayer(line);
+        }
+      }
+    }
+
+    document.getElementById("csvFile").addEventListener("change",handleCSV);
+
+    function handleCSV(evt){
+      const file=evt.target.files[0];if(!file)return;
+      const r=new FileReader();
+      r.onload=e=>parseCSV(e.target.result);
+      r.readAsText(file);
+    }
+
+    function parseCSV(text){
+      const lines=text.split(/\r?\n/).filter(l=>l.trim()!=="");
+      if(lines.length<2){alert("CSV appears empty.");return;}
+      const header=lines[0].split(",").map(h=>h.trim().toLowerCase()),
+            personIdx=header.indexOf("person"),
+            yearIdx=header.indexOf("year"),
+            placeIdx=header.indexOf("place"),
+            descIdx=header.indexOf("description");
+      if(personIdx===-1||yearIdx===-1||placeIdx===-1){alert("CSV must have at least person,year,place columns.");return;}
+
+      let colorIndex=0;
+      function ensurePerson(name){
+        if(!people[name]){
+          const migrationColor=colorPalette[colorIndex%colorPalette.length].value;
+          colorIndex++;
+          const birthColor="#7fbfff",deathColor="#cccccc";
+          people[name]={name,gender:"",branch:"",notes:"",migrationColor,birthColor,deathColor,photoBase64:null,birth:null,death:null,events:[],layerGroup:null};
+          registerPersonLayer(name);
+        }
+      }
+
+      let i=1;
+      function next(){
+        if(i>=lines.length){
+          rebuildPersonDropdown();
+          buildLegend();
+          redrawAll();
+          return;
+        }
+        const row=lines[i].split(",");i++;
+        if(row.length<header.length){next();return;}
+        const personName=row[personIdx].trim(),
+              yearStr=row[yearIdx].trim(),
+              place=row[placeIdx].trim(),
+              desc=descIdx!==-1?row[descIdx].trim():"";
+        if(!personName||!yearStr||!place){next();return;}
+        const year=parseInt(yearStr);
+        ensurePerson(personName);
+        const p=people[personName];
+
+        geocode(place).then(coords=>{
+          if(!coords){console.warn("Could not find place from CSV:",place);setTimeout(next,600);return;}
+          let html=`<b>${personName}</b><br>Year: ${year}<br>${place}`;
+          if(desc)html+=`<br>${desc}`;
+          const marker=L.marker([coords.lat,coords.lon]).bindPopup(html);
+          p.events.push({year,lat:coords.lat,lon:coords.lon,place,desc,marker,photoBase64:null});
+          p.events.sort((a,b)=>a.year-b.year);
+          globalLayers.eventMarkers.addLayer(marker);
+          p.layerGroup.addLayer(marker);
+          redrawAll();
+          setTimeout(next,600);
+        }).catch(e=>{console.error(e);setTimeout(next,600);});
+      }
+      next();
+    }
+  </script>
+</body>
+</html>
